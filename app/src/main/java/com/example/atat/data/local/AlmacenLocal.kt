@@ -10,17 +10,19 @@ import com.example.atat.data.model.Alerta
 import com.example.atat.data.model.Evento
 import com.example.atat.data.model.Galpon
 import com.example.atat.data.model.Medicion
+import com.example.atat.data.model.Operario
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 private val Context.archivoDatos: DataStore<Preferences> by preferencesDataStore(name = "atat_datos")
+
 
 data class DatosGuardados(
     val galpones: List<Galpon>,
     val mediciones: List<Medicion>,
     val alertas: List<Alerta>,
-    val eventos: List<Evento>
+    val eventos: List<Evento>,
+    val operarios: List<Operario>
 )
 
 class AlmacenLocal(contexto: Context) {
@@ -29,6 +31,8 @@ class AlmacenLocal(contexto: Context) {
     private val claveMediciones = stringPreferencesKey("mediciones")
     private val claveAlertas = stringPreferencesKey("alertas")
     private val claveEventos = stringPreferencesKey("eventos")
+
+    private val claveOperarios= stringPreferencesKey("aves")
 
     private val json = Json { ignoreUnknownKeys = true }
     private val datos = contexto.applicationContext.archivoDatos
@@ -39,7 +43,8 @@ class AlmacenLocal(contexto: Context) {
             galpones = leer(preferencias[claveGalpones]),
             mediciones = leer(preferencias[claveMediciones]),
             alertas = leer(preferencias[claveAlertas]),
-            eventos = leer(preferencias[claveEventos])
+            eventos = leer(preferencias[claveEventos]),
+            operarios = leer(preferencias[claveOperarios])
         )
     }
 
@@ -59,11 +64,15 @@ class AlmacenLocal(contexto: Context) {
         guardar(claveEventos, json.encodeToString(lista))
     }
 
+    suspend fun guardarOperarios(lista: List<Operario>){
+        guardar(claveOperarios, json.encodeToString(lista))
+    }
     private suspend fun guardar(clave: Preferences.Key<String>, valor: String) {
         datos.edit { preferencias ->
             preferencias[clave] = valor
         }
     }
+
 
     private inline fun <reified T> leer(texto: String?): List<T> {
         if (texto.isNullOrEmpty()) {

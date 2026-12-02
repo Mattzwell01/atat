@@ -1,6 +1,7 @@
 package com.example.atat.data
 
 import android.content.Context
+import android.util.Log
 import com.example.atat.data.local.AlmacenLocal
 import com.example.atat.data.model.Alerta
 import com.example.atat.data.model.Evento
@@ -15,6 +16,8 @@ import com.example.atat.util.formatear
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import retrofit2.HttpException
+import java.io.IOException
 
 class MonitoreoRepository(contexto: Context) {
 
@@ -61,29 +64,22 @@ class MonitoreoRepository(contexto: Context) {
         actualizar()
     }
 
+    private val _error = MutableStateFlow("")
+    val error: StateFlow<String> = _error.asStateFlow()
     suspend fun actualizar() {
-        val galponesNuevos = api.consultarGalpones()
-        val medicionesNuevas = galponesNuevos.map { galpon ->
-            Medicion(
-                id = "m" + System.currentTimeMillis() + galpon.id,
-                galponId = galpon.id,
-                temperatura = galpon.temperatura,
-                humedad = galpon.humedad,
-                fechaMedicion = galpon.fechaMedicion
-            )
+        val galponesNuevos = try {
+            api.consultarGalpones()
+        } catch (error: HttpException) {
+            _error.value = "El servidor respondió ${error.code()}"
+            Log.e("ATAT", "Error HTTP consultando galpones", error)
+            return
+        } catch (error: IOException) {
+            _error.value = "No hay conexión con el servidor"
+            Log.e("ATAT", "Error de red consultando galpones", error)
+            return
         }
-        val anteriores = _alertas.value
-        val alertasNuevas = detectarAlertas(galponesNuevos, anteriores)
-        _galpones.value = galponesNuevos
-        _mediciones.value = (medicionesNuevas + _mediciones.value).take(90)
-        _alertas.value = alertasNuevas
-        _ultimaActualizacion.value = Fechas.ahoraIso()
-        almacen.guardarGalpones(galponesNuevos)
-        almacen.guardarMediciones(_mediciones.value)
-        almacen.guardarAlertas(alertasNuevas)
-        avisarCriticas(alertasNuevas, anteriores)
+        _error.value = ""
     }
-
     suspend fun registrarEvento(
         galponId: String,
         tipo: String,
@@ -123,29 +119,58 @@ class MonitoreoRepository(contexto: Context) {
     }
 
     suspend fun actualizarUmbrales(galponId: String, advertencia: Double, critico: Double) {
-        val lista = _galpones.value.map { galpon ->
-            if (galpon.id == galponId) {
-                galpon.copy(umbralAdvertencia = advertencia, umbralCritico = critico)
-            } else {
-                galpon
+        try {
+            val actualizado = api.guardarUmbrales(galponId, advertencia, critico)
+            _galpones.value = _galpones.value.map { galpon ->
+                if (galpon.id == galponId) actualizado else galpon
             }
+            almacen.guardarGalpones(_galpones.value)
+        } catch (error: Exception) {
+            Log.e("ATAT", "No se pudo guardar el umbral", error)
         }
-        _galpones.value = lista
-        almacen.guardarGalpones(lista)
     }
 
-    private fun detectarAlertas(galpones: List<Galpon>, actuales: List<Alerta>): List<Alerta> {
+    private fun estadosPorGalpon(galpones: List<Galpon>): Map<String, EstadoGalpon> {
+        val estados = mutableMapOf<String, EstadoGalpon>()
+        for (galpon in galpones) {
+            estados[galpon.id] = galpon.estado()
+        }
+        return estados
+    }
+
+    private fun detectarAlertas(
+        galpones: List<Galpon>,
+        actuales: List<Alerta>,
+        estadosPrevios: Map<String, EstadoGalpon>
+    ): List<Alerta> {
         val resultado = actuales.toMutableList()
         for (galpon in galpones) {
             val estado = galpon.estado()
+            val indice = resultado.indexOfLast { alerta ->
+                alerta.galponId == galpon.id
+            }
+            val ultima = if (indice == -1) null else resultado[indice]
             if (estado == EstadoGalpon.NORMAL) {
+                // El galpon volvio a su rango normal: la alerta activa se cierra sola.
+                if (ultima != null && ultima.activa) {
+                    resultado[indice] = ultima.copy(activa = false)
+                }
                 continue
             }
-            val mensaje = construirMensaje(galpon, estado)
-            val indice = resultado.indexOfFirst { alerta ->
-                alerta.galponId == galpon.id && alerta.activa
+            val resuelta = ultima != null && !ultima.activa
+            if (resuelta) {
+                // Una alerta resuelta no se repite: solo vuelve a aparecer si el galpon se
+                // recupero o si el estado actual es mas severo que el que se resolvio.
+                val estadoPrevio = estadosPrevios[galpon.id]
+                val seRecuperero = estadoPrevio == null || estadoPrevio == EstadoGalpon.NORMAL
+                val severidadActual = if (estado == EstadoGalpon.CRITICO) 2 else 1
+                val severidadResuelta = if (ultima?.tipo == "Critico") 2 else 1
+                if (!seRecuperero && severidadActual <= severidadResuelta) {
+                    continue
+                }
             }
-            if (indice == -1) {
+            val mensaje = construirMensaje(galpon, estado)
+            if (ultima == null || resuelta) {
                 resultado.add(
                     Alerta(
                         id = "a" + System.currentTimeMillis() + galpon.id,

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.annotation.RequiresPermission
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -45,9 +46,6 @@ class Notificador(private val contexto: Context) {
     }
 
     fun avisar(alerta: Alerta) {
-        if (!permisoConcedido()) {
-            return
-        }
         val intencion = Intent(contexto, MainActivity::class.java)
         val pendiente = PendingIntent.getActivity(
             contexto,

@@ -71,6 +71,12 @@ data class Evento(
     val temperatura: Double,
     val fechaRegistro: String
 )
+@Serializable
+data class Operario(
+    val id: String,
+    val nombre: String,
+    val rut: String
+)
 
 data class Resumen(
     val totalGalpones: Int = 0,
