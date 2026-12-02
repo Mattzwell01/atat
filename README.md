@@ -182,3 +182,4 @@ La aplicación se probó en un emulador (Android API 37) recorriendo los flujos 
 - La ubicación usa la última posición conocida por el sistema: no se solicita GPS en tiempo real, para no consumir batería.
 - El sensor de temperatura ambiente no está disponible en todos los equipos; la app lo informa y sigue funcionando.
 - Como mejoras futuras se consideran: sincronización con un servidor real, exportación de reportes de eventos, cámara para registrar evidencia fotográfica y modo de trabajo completamente offline con cola de sincronización.
+# atatAppFrontend
